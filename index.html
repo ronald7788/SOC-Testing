@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOC Operations Portal · Real-time Monitoring</title>
+  <meta name="description" content="Security Operations Center real-time alert monitoring portal with 1-hour SLA tracking, critical alert cards, and ticket management." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ef4444' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+            sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+          },
+          animation: {
+            'pulse-slow': 'pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            'blink': 'blink 1.2s ease-in-out infinite',
+            'border-pulse': 'borderPulse 1.6s ease-in-out infinite',
+            'slide-up': 'slideUp 0.25s ease-out',
+            'fade-in': 'fadeIn 0.2s ease-out',
+          },
+          keyframes: {
+            blink: {
+              '0%, 100%': { opacity: 1 },
+              '50%': { opacity: 0.35 },
+            },
+            borderPulse: {
+              '0%, 100%': { boxShadow: '0 0 0 0 rgba(239, 68, 68, 0.55)' },
+              '50%': { boxShadow: '0 0 0 6px rgba(239, 68, 68, 0)' },
+            },
+            slideUp: {
+              '0%': { transform: 'translateY(16px)', opacity: 0 },
+              '100%': { transform: 'translateY(0)', opacity: 1 },
+            },
+            fadeIn: {
+              '0%': { opacity: 0 },
+              '100%': { opacity: 1 },
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    html, body { background-color: #020617; }
+    body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+
+    .scroll-thin::-webkit-scrollbar { height: 8px; width: 8px; }
+    .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    .scroll-thin::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    .ticker { font-variant-numeric: tabular-nums; }
+
+    .badge-critical {
+      background-image: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+      color: white;
+      letter-spacing: 0.08em;
+    }
+
+    .glow-red { box-shadow: 0 0 24px -6px rgba(239, 68, 68, 0.55); }
+    .glow-orange { box-shadow: 0 0 24px -6px rgba(249, 115, 22, 0.45); }
+
+    .modal-enter { animation: slideUp 0.25s ease-out; }
+    .backdrop-enter { animation: fadeIn 0.2s ease-out; }
+
+    /* Smooth progress bar transitions */
+    .sla-bar { transition: width 0.9s linear, background-color 0.3s ease; }
+  </style>
+</head>
+
+<body class="min-h-screen text-slate-100 antialiased selection:bg-red-500/30">
+
+  <!-- ============== HEADER ============== -->
+  <header class="sticky top-0 z-40 backdrop-blur bg-slate-950/85 border-b border-slate-800/80">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="relative w-10 h-10 rounded-xl bg-gradient-to-br from-red-500 via-red-600 to-orange-500 flex items-center justify-center shadow-lg shadow-red-500/30">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold leading-tight truncate">SOC Operations Portal</h1>
+          <p class="text-[11px] sm:text-xs text-slate-400 leading-tight truncate">Security Operations Center · Real-time Monitoring</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm flex-wrap">
+        <div class="flex items-center gap-2 text-slate-300">
+          <span class="relative flex h-2.5 w-2.5">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+          </span>
+          <span>System Online</span>
+        </div>
+        <div class="text-slate-300 hidden sm:flex items-center gap-2">
+          <span class="text-slate-500">Current Time:</span>
+          <span id="current-time" class="ticker font-mono font-semibold text-slate-100">--/--/----, --:--:--</span>
+        </div>
+        <div class="flex items-center gap-2 bg-slate-900/80 ring-1 ring-slate-800 rounded-full pl-1 pr-3 py-1">
+          <div class="w-7 h-7 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center text-[11px] font-bold">T1</div>
+          <div class="leading-tight">
+            <p class="text-[12px] font-semibold">Analyst Tier 1</p>
+            <p class="text-[10px] text-emerald-400">On Shift</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-8">
+
+    <!-- ============== KPI ROW ============== -->
+    <section aria-label="KPI Statistics" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="rounded-xl bg-slate-900/70 ring-1 ring-slate-800 p-4 sm:p-5 flex items-center justify-between hover:ring-slate-700 transition">
+        <div>
+          <p class="text-[11px] sm:text-xs tracking-wider text-slate-400 font-medium">TOTAL OPEN</p>
+          <p id="kpi-open" class="text-3xl sm:text-4xl font-extrabold text-red-500 mt-1 ticker">0</p>
+        </div>
+        <div class="w-11 h-11 rounded-full bg-red-500/10 ring-1 ring-red-500/30 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/70 ring-1 ring-slate-800 p-4 sm:p-5 flex items-center justify-between hover:ring-slate-700 transition">
+        <div>
+          <p class="text-[11px] sm:text-xs tracking-wider text-slate-400 font-medium">FINISHED</p>
+          <p id="kpi-finished" class="text-3xl sm:text-4xl font-extrabold text-emerald-500 mt-1 ticker">0</p>
+        </div>
+        <div class="w-11 h-11 rounded-full bg-emerald-500/10 ring-1 ring-emerald-500/30 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/70 ring-1 ring-slate-800 p-4 sm:p-5 flex items-center justify-between hover:ring-slate-700 transition">
+        <div>
+          <p class="text-[11px] sm:text-xs tracking-wider text-slate-400 font-medium">SLA OVERDUE</p>
+          <p id="kpi-overdue" class="text-3xl sm:text-4xl font-extrabold text-orange-500 mt-1 ticker">0</p>
+        </div>
+        <div class="w-11 h-11 rounded-full bg-orange-500/10 ring-1 ring-orange-500/30 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="rounded-xl bg-slate-900/70 ring-1 ring-slate-800 p-4 sm:p-5 flex items-center justify-between hover:ring-slate-700 transition">
+        <div>
+          <p class="text-[11px] sm:text-xs tracking-wider text-slate-400 font-medium">WITHIN SLA</p>
+          <p id="kpi-within" class="text-3xl sm:text-4xl font-extrabold text-blue-400 mt-1 ticker">0</p>
+        </div>
+        <div class="w-11 h-11 rounded-full bg-blue-500/10 ring-1 ring-blue-500/30 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== CRITICAL ALERTS ============== -->
+    <section aria-label="Active Critical Alerts">
+      <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="relative flex h-3 w-3">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+          </span>
+          <h2 class="text-base sm:text-lg font-bold">Active Critical Alerts <span class="text-slate-400 font-normal">(1-Hour SLA)</span></h2>
+        </div>
+        <button id="simulate-btn" class="group inline-flex items-center gap-2 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white text-sm font-semibold px-4 py-2 rounded-lg shadow-lg shadow-red-600/30 transition">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" class="w-4 h-4 group-hover:scale-110 transition">
+            <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/>
+          </svg>
+          Simulate New Alert
+        </button>
+      </div>
+
+      <div id="alerts-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+
+      <div id="alerts-empty" class="hidden rounded-xl bg-slate-900/70 ring-1 ring-slate-800 p-10 text-center">
+        <div class="mx-auto w-16 h-16 rounded-full bg-emerald-500/10 ring-1 ring-emerald-500/40 flex items-center justify-center mb-4">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+        </div>
+        <h3 class="text-lg font-bold text-slate-100">All clear</h3>
+        <p class="text-sm text-slate-400 mt-1">No active critical alerts. The perimeter is quiet.</p>
+      </div>
+    </section>
+
+    <!-- ============== FULL TABLE ============== -->
+    <section aria-label="All Tickets" class="rounded-xl bg-slate-900/70 ring-1 ring-slate-800 overflow-hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3">
+        <h2 class="text-base sm:text-lg font-bold">All Critical Alert Tickets</h2>
+        <div class="flex items-center gap-2">
+          <div class="relative">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="search-input" type="text" placeholder="Search ticket / alert / GID..." class="bg-slate-950/80 ring-1 ring-slate-800 focus:ring-blue-500/60 focus:outline-none text-sm pl-9 pr-3 py-2 rounded-lg w-56 sm:w-72 placeholder:text-slate-500" />
+          </div>
+          <select id="status-filter" class="bg-slate-950/80 ring-1 ring-slate-800 focus:ring-blue-500/60 focus:outline-none text-sm px-3 py-2 rounded-lg">
+            <option value="all">All Status</option>
+            <option value="open">Open</option>
+            <option value="finished">Finished</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto scroll-thin">
+        <table class="min-w-full text-sm">
+          <thead class="bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400">
+            <tr>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">Ticket Time</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">GID</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">Ticket Number</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">Alert Name</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">Severity</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">SLA Timer / Response</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">Status</th>
+              <th class="text-left font-semibold px-4 py-3 whitespace-nowrap">Action</th>
+            </tr>
+          </thead>
+          <tbody id="tickets-tbody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+      <div id="table-empty" class="hidden p-10 text-center text-slate-400 text-sm">No tickets match the current filter.</div>
+    </section>
+
+    <footer class="text-center text-xs text-slate-500 py-6">
+      SOC Operations Portal · Demo build · All data is simulated.
+    </footer>
+  </main>
+
+  <!-- ============== MODAL ============== -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden">
+    <div id="modal-backdrop" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm backdrop-enter"></div>
+    <div class="relative h-full w-full flex items-center justify-center p-2 sm:p-6 overflow-y-auto scroll-thin">
+      <div id="modal-card" class="modal-enter relative w-full max-w-3xl bg-slate-900 ring-1 ring-slate-800 rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col">
+        <div class="sticky top-0 z-10 flex items-center justify-between gap-4 px-6 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800 rounded-t-2xl">
+          <h3 id="modal-title" class="text-base sm:text-lg font-bold font-mono truncate"></h3>
+          <button id="modal-close" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100 transition" aria-label="Close">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div id="modal-body" class="px-6 py-5 overflow-y-auto scroll-thin space-y-5"></div>
+        <div id="modal-footer" class="border-t border-slate-800 px-6 py-4 bg-slate-900/95 rounded-b-2xl"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============== TOAST ============== -->
+  <div id="toast-root" class="fixed bottom-5 right-5 z-[60] space-y-2 pointer-events-none"></div>
+
+  <script>
+  // ====================== DATA ======================
+  const HOUR_MS = 60 * 60 * 1000;
+  const MIN_MS = 60 * 1000;
+  const DAY_MS = 24 * HOUR_MS;
+  const SLA_MS = HOUR_MS;
+
+  const NOW0 = Date.now();
+
+  function ago(ms) { return new Date(NOW0 - ms); }
+
+  const CONTACTS = {
+    acme: [
+      { name: 'John Smith',  role: 'IT Security Manager', phone: '+60-12-345-6789', email: 'jsmith@acme.com' },
+      { name: 'Lisa Wong',   role: 'SOC Lead',            phone: '+60-12-987-6543', email: 'lwong@acme.com' },
+    ],
+    initech: [
+      { name: 'Michael Chen', role: 'CISO',                phone: '+60-3-7890-1234', email: 'mchen@initech.com' },
+      { name: 'Priya Nair',   role: 'IT Operations',       phone: '+60-3-7890-5678', email: 'pnair@initech.com' },
+    ],
+    wayne: [
+      { name: 'Bruce Lim',    role: 'Head of InfoSec',     phone: '+60-16-222-3344', email: 'blim@wayne.com' },
+      { name: 'Selina Tan',   role: 'Network Admin',       phone: '+60-16-555-7788', email: 'stan@wayne.com' },
+    ],
+    stark: [
+      { name: 'Anthony Lee',  role: 'IT Manager',          phone: '+60-19-100-2020', email: 'alee@stark.com' },
+      { name: 'Pepper Sim',   role: 'Compliance Officer',  phone: '+60-19-300-4040', email: 'psim@stark.com' },
+    ],
+  };
+
+  const PLAYBOOKS = {
+    malware: [
+      'Validate alert in EDR console and confirm file hash',
+      'Check file path and verify whether it is system-critical',
+      'Manually quarantine or delete the uncleaned file',
+      'Run on-demand full scan on affected endpoint',
+      'Check for persistence mechanisms (scheduled tasks, registry run keys)',
+      'Notify customer security contact and provide IoCs',
+      'Document findings and close ticket with resolution notes',
+    ],
+    dlp: [
+      'Review DLP event details and policy that was triggered',
+      'Identify user, source endpoint, and destination of the transfer',
+      'Determine sensitivity of the data and business justification',
+      'Contact user line manager and customer security contact',
+      'If malicious, suspend account and preserve forensic evidence',
+      'Update DLP policy or whitelist as appropriate',
+      'Document findings and close ticket with resolution notes',
+    ],
+    wac: [
+      'Validate alert details on the wireless controller',
+      'Identify source IP / MAC of the attacker',
+      'Block the offending source on the perimeter firewall',
+      'Check AP logs for additional compromise indicators',
+      'Notify customer network team for on-site verification',
+      'Apply firmware patches or configuration hardening',
+      'Document findings and close ticket with resolution notes',
+    ],
+  };
+
+  const DESCRIPTIONS = {
+    'Uncleaned Malware Detection': 'Endpoint detected malware but the AV engine failed to clean/quarantine the file. Manual remediation required.',
+    'Uncleaned Malware Variant Detection': 'A new malware variant was detected on an endpoint and the AV engine could not auto-remediate. Manual triage needed.',
+    'Multiple DLP Violation From Same User': 'A single user account has triggered multiple Data Loss Prevention policy violations within a short window. Possible insider threat or compromised account.',
+    'Huawei WAC Access Point Attack Detected': 'The Huawei Wireless Access Controller detected an active attack pattern (e.g., flood / rogue association) against a managed AP.',
+  };
+
+  const MITRE = {
+    'Uncleaned Malware Detection': 'T1204 - User Execution / T1486 - Impact',
+    'Uncleaned Malware Variant Detection': 'T1204 - User Execution / T1027 - Obfuscated Files',
+    'Multiple DLP Violation From Same User': 'T1567 - Exfiltration Over Web Service / T1078 - Valid Accounts',
+    'Huawei WAC Access Point Attack Detected': 'T1498 - Network Denial of Service / T1040 - Network Sniffing',
+  };
+
+  // Seed alerts: dates chosen to reproduce a mix of "counting down" and "overdue".
+  let alerts = [
+    {
+      id: '50095202606090115 4853'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '4853_Uncleaned Malware Detection', alertType: 'Uncleaned Malware Detection',
+      ticketTime: ago(31 * MIN_MS + 44 * 1000), status: 'open',
+    },
+    {
+      id: '46781202606090205 3864'.replace(/\s/g,''),
+      gid: '46781', customer: 'Initech Healthcare', customerKey: 'initech',
+      alertName: '3864_Multiple DLP Violation From Same User', alertType: 'Multiple DLP Violation From Same User',
+      ticketTime: ago(HOUR_MS + 4 * MIN_MS + 12 * 1000), status: 'open',
+    },
+    {
+      id: '50095202605241550 3850'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '3850_Uncleaned Malware Detection', alertType: 'Uncleaned Malware Detection',
+      ticketTime: ago(20 * DAY_MS + 9 * HOUR_MS + 51 * MIN_MS), status: 'open',
+    },
+    {
+      id: '46781202605191123 3864'.replace(/\s/g,''),
+      gid: '46781', customer: 'Initech Healthcare', customerKey: 'initech',
+      alertName: '3864_Multiple DLP Violation From Same User', alertType: 'Multiple DLP Violation From Same User',
+      ticketTime: ago(25 * DAY_MS + 14 * HOUR_MS + 18 * MIN_MS), status: 'open',
+    },
+    {
+      id: '50095202605160925 4853'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '4853_Uncleaned Malware Detection', alertType: 'Uncleaned Malware Detection',
+      ticketTime: ago(28 * DAY_MS + 16 * HOUR_MS + 16 * MIN_MS), status: 'open',
+    },
+    {
+      id: '50095202605160210 4853'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '4853_Uncleaned Malware Detection', alertType: 'Uncleaned Malware Detection',
+      ticketTime: ago(28 * DAY_MS + 23 * HOUR_MS + 31 * MIN_MS), status: 'open',
+    },
+    {
+      id: '50095202605160020 4853'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '4853_Uncleaned Malware Detection', alertType: 'Uncleaned Malware Detection',
+      ticketTime: ago(29 * DAY_MS + 1 * HOUR_MS + 21 * MIN_MS), status: 'open',
+    },
+    {
+      id: '50095202605131802 5940'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '5940_Huawei WAC Access Point Attack Detected', alertType: 'Huawei WAC Access Point Attack Detected',
+      ticketTime: ago(31 * DAY_MS + 8 * HOUR_MS + 40 * MIN_MS), status: 'finished',
+      responseMs: 752 * HOUR_MS + 27 * MIN_MS,
+    },
+    {
+      id: '48113202605071020 3873'.replace(/\s/g,''),
+      gid: '48113', customer: 'Wayne Industries', customerKey: 'wayne',
+      alertName: '3873_Uncleaned Malware Variant Detection', alertType: 'Uncleaned Malware Variant Detection',
+      ticketTime: ago(37 * DAY_MS + 15 * HOUR_MS + 21 * MIN_MS), status: 'open',
+    },
+    {
+      id: '50095202605020230 4853'.replace(/\s/g,''),
+      gid: '50095', customer: 'Acme Financial Corp', customerKey: 'acme',
+      alertName: '4853_Uncleaned Malware Detection', alertType: 'Uncleaned Malware Detection',
+      ticketTime: ago(42 * DAY_MS + 23 * HOUR_MS + 11 * MIN_MS), status: 'open',
+    },
+  ];
+
+  // ====================== HELPERS ======================
+  const pad = (n) => String(n).padStart(2, '0');
+
+  function fmtDateTime(d) {
+    return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function fmtClock(d) {
+    return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+  function fmtCountdown(ms) {
+    const m = Math.floor(ms / MIN_MS);
+    const s = Math.floor((ms % MIN_MS) / 1000);
+    return `${pad(m)}:${pad(s)}`;
+  }
+  function fmtOverdue(ms) {
+    const d = Math.floor(ms / DAY_MS);
+    const h = Math.floor((ms % DAY_MS) / HOUR_MS);
+    const m = Math.floor((ms % HOUR_MS) / MIN_MS);
+    if (d > 0) return `+ ${d}d ${h}h ${m}m`;
+    if (h > 0) return `+ ${h}h ${m}m`;
+    return `+ ${m}m`;
+  }
+  function fmtResponse(ms) {
+    const d = Math.floor(ms / DAY_MS);
+    const h = Math.floor((ms % DAY_MS) / HOUR_MS);
+    const m = Math.floor((ms % HOUR_MS) / MIN_MS);
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function slaState(alert, now) {
+    if (alert.status === 'finished') return { kind: 'finished' };
+    const deadline = alert.ticketTime.getTime() + SLA_MS;
+    const remaining = deadline - now;
+    if (remaining <= 0) {
+      return { kind: 'overdue', overdueMs: -remaining };
+    }
+    const pct = (remaining / SLA_MS) * 100;
+    let color;
+    if (pct > 66) color = 'blue';
+    else if (pct > 33) color = 'yellow';
+    else color = 'orange';
+    return { kind: 'counting', remaining, pct, color };
+  }
+
+  function barColorClass(color) {
+    return {
+      blue:   'bg-blue-500',
+      yellow: 'bg-yellow-400',
+      orange: 'bg-orange-500',
+      red:    'bg-red-500',
+    }[color] || 'bg-slate-500';
+  }
+  function timerTextClass(color) {
+    return {
+      blue:   'text-blue-400',
+      yellow: 'text-yellow-300',
+      orange: 'text-orange-400',
+      red:    'text-red-500',
+    }[color] || 'text-slate-200';
+  }
+
+  // ====================== RENDER: KPIs ======================
+  function renderKPIs() {
+    const now = Date.now();
+    let open = 0, finished = 0, overdue = 0, within = 0;
+    alerts.forEach(a => {
+      if (a.status === 'finished') { finished++; return; }
+      open++;
+      const s = slaState(a, now);
+      if (s.kind === 'overdue') overdue++; else within++;
+    });
+    document.getElementById('kpi-open').textContent = open;
+    document.getElementById('kpi-finished').textContent = finished;
+    document.getElementById('kpi-overdue').textContent = overdue;
+    document.getElementById('kpi-within').textContent = within;
+  }
+
+  // ====================== RENDER: CRITICAL CARDS ======================
+  function renderCards() {
+    const grid = document.getElementById('alerts-grid');
+    const empty = document.getElementById('alerts-empty');
+    const openAlerts = alerts.filter(a => a.status === 'open')
+      .sort((a, b) => b.ticketTime - a.ticketTime);
+    if (openAlerts.length === 0) {
+      grid.innerHTML = '';
+      grid.classList.add('hidden');
+      empty.classList.remove('hidden');
+      return;
+    }
+    grid.classList.remove('hidden');
+    empty.classList.add('hidden');
+
+    grid.innerHTML = openAlerts.map(a => {
+      const s = slaState(a, Date.now());
+      const isOverdue = s.kind === 'overdue';
+      const ringClass = isOverdue
+        ? 'ring-2 ring-red-500/80 animate-border-pulse'
+        : (s.color === 'orange' ? 'ring-2 ring-orange-500/70'
+           : s.color === 'yellow' ? 'ring-2 ring-yellow-400/60'
+           : 'ring-1 ring-slate-800');
+      const timerLabel = isOverdue ? 'OVERDUE' : 'Counting';
+      const timerLabelClass = isOverdue ? 'text-red-500 animate-blink' : 'text-yellow-300';
+      const timerValue = isOverdue ? fmtOverdue(s.overdueMs) : fmtCountdown(s.remaining);
+      const timerColor = isOverdue ? 'red' : s.color;
+      const barColor = barColorClass(timerColor);
+      const barPct = isOverdue ? 100 : Math.max(2, 100 - s.pct);
+      return `
+        <article data-id="${a.id}" class="alert-card group relative rounded-xl bg-slate-900/80 ${ringClass} p-4 flex flex-col gap-3 transition hover:bg-slate-900">
+          <header class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="font-mono text-[11px] text-slate-400 truncate">${a.id}</p>
+              <h3 class="font-bold text-slate-100 leading-snug mt-0.5 line-clamp-2">${a.alertName}</h3>
+            </div>
+            <span class="badge-critical text-[10px] font-bold px-2 py-1 rounded-md shrink-0">CRITICAL</span>
+          </header>
+          <div class="text-xs text-slate-400 space-y-0.5">
+            <p><span class="text-slate-500">GID:</span> <span class="font-mono text-slate-200">${a.gid}</span> · <span class="text-slate-200">${a.customer}</span></p>
+            <p><span class="text-slate-500">Ticket Time:</span> ${fmtDateTime(a.ticketTime)}</p>
+          </div>
+
+          <div class="rounded-lg bg-slate-950/70 ring-1 ring-slate-800 p-3">
+            <div class="flex items-center justify-between text-[11px] tracking-wider mb-1.5">
+              <span class="text-slate-400 font-medium">SLA TIMER (1 HOUR)</span>
+              <span class="${timerLabelClass} font-bold">${timerLabel}</span>
+            </div>
+            <p data-timer class="ticker font-mono text-2xl sm:text-3xl font-extrabold ${timerTextClass(timerColor)}">${timerValue}</p>
+            ${isOverdue ? '<p class="text-[11px] text-red-400 mt-1 font-semibold">OVERDUE SLA</p>' : '<p class="text-[11px] text-slate-500 mt-1">remaining</p>'}
+            <div class="h-1.5 mt-2 bg-slate-800 rounded-full overflow-hidden">
+              <div data-bar class="sla-bar h-full ${barColor}" style="width:${barPct}%"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 mt-auto">
+            <button data-action="view" data-id="${a.id}" class="text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-lg py-2 transition flex items-center justify-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              View Details
+            </button>
+            <button data-action="finish" data-id="${a.id}" class="text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg py-2 transition flex items-center justify-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
+              Mark Finished
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  // ====================== RENDER: TABLE ======================
+  function renderTable() {
+    const tbody = document.getElementById('tickets-tbody');
+    const empty = document.getElementById('table-empty');
+    const query = (document.getElementById('search-input').value || '').toLowerCase().trim();
+    const filter = document.getElementById('status-filter').value;
+
+    const rows = alerts
+      .slice()
+      .sort((a, b) => b.ticketTime - a.ticketTime)
+      .filter(a => filter === 'all' ? true : a.status === filter)
+      .filter(a => !query
+        || a.id.toLowerCase().includes(query)
+        || a.alertName.toLowerCase().includes(query)
+        || a.gid.toLowerCase().includes(query)
+        || a.customer.toLowerCase().includes(query)
+      );
+
+    if (rows.length === 0) {
+      tbody.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    tbody.innerHTML = rows.map(a => {
+      const s = slaState(a, Date.now());
+      let slaCell;
+      if (s.kind === 'finished') {
+        slaCell = `<span class="inline-flex items-center gap-1 text-emerald-400 text-xs font-semibold">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12"/></svg>
+          Responded in ${fmtResponse(a.responseMs)}</span>`;
+      } else if (s.kind === 'overdue') {
+        slaCell = `<span data-row-timer data-id="${a.id}" class="text-orange-400 ticker font-mono text-xs font-semibold">${fmtOverdue(s.overdueMs)} OVERDUE</span>`;
+      } else {
+        slaCell = `<span data-row-timer data-id="${a.id}" class="${timerTextClass(s.color)} ticker font-mono text-xs font-semibold">${fmtCountdown(s.remaining)} left</span>`;
+      }
+
+      const statusCell = a.status === 'finished'
+        ? `<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 bg-emerald-500/10 ring-1 ring-emerald-500/30 px-2 py-1 rounded-md">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
+            Finished
+          </span>`
+        : `<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-red-400 bg-red-500/10 ring-1 ring-red-500/30 px-2 py-1 rounded-md">
+            <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
+            Open
+          </span>`;
+
+      const actionCell = a.status === 'finished'
+        ? `<div class="flex items-center gap-1.5">
+            <button data-action="view" data-id="${a.id}" class="text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-md px-3 py-1.5 transition">View</button>
+           </div>`
+        : `<div class="flex items-center gap-1.5">
+            <button data-action="view" data-id="${a.id}" class="text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-md px-3 py-1.5 transition">View</button>
+            <button data-action="finish" data-id="${a.id}" class="text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 rounded-md px-3 py-1.5 text-white transition">Finish</button>
+           </div>`;
+
+      return `
+        <tr class="hover:bg-slate-800/40 transition cursor-pointer" data-row-id="${a.id}">
+          <td class="px-4 py-3 whitespace-nowrap text-slate-300">${fmtDateTime(a.ticketTime)}</td>
+          <td class="px-4 py-3 whitespace-nowrap font-mono text-slate-200">${a.gid}</td>
+          <td class="px-4 py-3 whitespace-nowrap"><button data-action="view" data-id="${a.id}" class="font-mono text-blue-400 hover:text-blue-300 hover:underline">${a.id}</button></td>
+          <td class="px-4 py-3 text-slate-100">${a.alertName}</td>
+          <td class="px-4 py-3 whitespace-nowrap"><span class="badge-critical text-[10px] font-bold px-2 py-1 rounded-md">CRITICAL</span></td>
+          <td class="px-4 py-3 whitespace-nowrap">${slaCell}</td>
+          <td class="px-4 py-3 whitespace-nowrap">${statusCell}</td>
+          <td class="px-4 py-3 whitespace-nowrap">${actionCell}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  // ====================== TICK ======================
+  function tick() {
+    const now = new Date();
+    document.getElementById('current-time').textContent = fmtClock(now);
+
+    // Update card timers in-place (avoid full re-render every second to preserve scroll/transitions)
+    document.querySelectorAll('.alert-card').forEach(card => {
+      const id = card.dataset.id;
+      const alert = alerts.find(a => a.id === id);
+      if (!alert) return;
+      const s = slaState(alert, now.getTime());
+      const timerEl = card.querySelector('[data-timer]');
+      const barEl = card.querySelector('[data-bar]');
+      if (s.kind === 'overdue') {
+        if (timerEl) {
+          timerEl.textContent = fmtOverdue(s.overdueMs);
+          timerEl.className = `ticker font-mono text-2xl sm:text-3xl font-extrabold ${timerTextClass('red')}`;
+        }
+        if (barEl) {
+          barEl.style.width = '100%';
+          barEl.className = `sla-bar h-full ${barColorClass('red')}`;
+        }
+      } else if (s.kind === 'counting') {
+        if (timerEl) {
+          timerEl.textContent = fmtCountdown(s.remaining);
+          timerEl.className = `ticker font-mono text-2xl sm:text-3xl font-extrabold ${timerTextClass(s.color)}`;
+        }
+        if (barEl) {
+          barEl.style.width = `${Math.max(2, 100 - s.pct)}%`;
+          barEl.className = `sla-bar h-full ${barColorClass(s.color)}`;
+        }
+      }
+    });
+
+    // Update table row timers
+    document.querySelectorAll('[data-row-timer]').forEach(el => {
+      const id = el.dataset.id;
+      const alert = alerts.find(a => a.id === id);
+      if (!alert || alert.status === 'finished') return;
+      const s = slaState(alert, now.getTime());
+      if (s.kind === 'overdue') {
+        el.textContent = `${fmtOverdue(s.overdueMs)} OVERDUE`;
+        el.className = 'text-orange-400 ticker font-mono text-xs font-semibold';
+      } else {
+        el.textContent = `${fmtCountdown(s.remaining)} left`;
+        el.className = `${timerTextClass(s.color)} ticker font-mono text-xs font-semibold`;
+      }
+    });
+
+    renderKPIs();
+  }
+
+  // ====================== ACTIONS ======================
+  function finishAlert(id) {
+    const a = alerts.find(x => x.id === id);
+    if (!a || a.status === 'finished') return;
+    a.status = 'finished';
+    a.responseMs = Date.now() - a.ticketTime.getTime();
+    renderAll();
+    toast(`Ticket ${a.id} marked as finished`, 'success');
+  }
+
+  function simulateAlert() {
+    const types = Object.keys(DESCRIPTIONS);
+    const type = types[Math.floor(Math.random() * types.length)];
+    const customers = [
+      { gid: '50095', name: 'Acme Financial Corp',    key: 'acme' },
+      { gid: '46781', name: 'Initech Healthcare',     key: 'initech' },
+      { gid: '48113', name: 'Wayne Industries',       key: 'wayne' },
+      { gid: '52207', name: 'Stark Industries',       key: 'stark' },
+    ];
+    const c = customers[Math.floor(Math.random() * customers.length)];
+    const code = String(3000 + Math.floor(Math.random() * 7000));
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = pad(now.getMonth() + 1);
+    const dd = pad(now.getDate());
+    const HH = pad(now.getHours());
+    const MM = pad(now.getMinutes());
+    const id = `${c.gid}${yyyy}${mm}${dd}${HH}${MM}${code}`;
+    alerts.unshift({
+      id, gid: c.gid, customer: c.name, customerKey: c.key,
+      alertName: `${code}_${type}`, alertType: type,
+      ticketTime: now, status: 'open',
+    });
+    renderAll();
+    toast(`New alert simulated · ${id}`, 'info');
+  }
+
+  // ====================== MODAL ======================
+  const modalRoot = document.getElementById('modal-root');
+  function openModal(id) {
+    const a = alerts.find(x => x.id === id);
+    if (!a) return;
+    const s = slaState(a, Date.now());
+    document.getElementById('modal-title').textContent = a.id;
+
+    const contacts = CONTACTS[a.customerKey] || [];
+    const playbook = a.alertType.includes('DLP') ? PLAYBOOKS.dlp
+      : a.alertType.includes('WAC') ? PLAYBOOKS.wac
+      : PLAYBOOKS.malware;
+
+    const statusBadge = a.status === 'finished'
+      ? '<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12"/></svg>Finished</span>'
+      : '<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-red-400"><span class="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>Open</span>';
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="rounded-xl bg-red-500/5 ring-1 ring-red-500/30 px-4 py-3">
+        <p class="text-base font-bold text-slate-100">${a.alertName}</p>
+        <p class="text-xs text-slate-400 font-mono mt-0.5">Ticket #${a.id}</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+        <div><p class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">GID</p><p class="font-mono">${a.gid}</p></div>
+        <div><p class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">Customer</p><p class="font-semibold">${a.customer}</p></div>
+        <div><p class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">Severity</p><p class="font-bold text-red-500">CRITICAL</p></div>
+        <div><p class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">MITRE ATT&amp;CK</p><p>${MITRE[a.alertType] || '—'}</p></div>
+        <div><p class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">Ticket Time</p><p class="font-mono">${fmtDateTime(a.ticketTime)}</p></div>
+        <div><p class="text-[11px] uppercase tracking-wider text-slate-400 mb-0.5">Status</p>${statusBadge}</div>
+      </div>
+
+      ${s.kind !== 'finished' ? `
+        <div class="rounded-xl bg-slate-950/70 ring-1 ring-slate-800 px-4 py-3 flex items-center justify-between gap-4">
+          <div>
+            <p class="text-[11px] uppercase tracking-wider text-slate-400">SLA Timer (1 Hour)</p>
+            <p class="text-2xl font-extrabold ticker font-mono ${s.kind === 'overdue' ? 'text-red-500' : timerTextClass(s.color)}">
+              ${s.kind === 'overdue' ? fmtOverdue(s.overdueMs) + ' OVERDUE' : fmtCountdown(s.remaining)}
+            </p>
+          </div>
+        </div>` : `
+        <div class="rounded-xl bg-emerald-500/5 ring-1 ring-emerald-500/30 px-4 py-3">
+          <p class="text-[11px] uppercase tracking-wider text-emerald-400">Response Time</p>
+          <p class="text-lg font-bold">${fmtResponse(a.responseMs)}</p>
+        </div>`}
+
+      <div>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400 mb-2">Description</p>
+        <div class="rounded-xl bg-slate-950/70 ring-1 ring-slate-800 px-4 py-3 text-sm leading-relaxed text-slate-200">
+          ${DESCRIPTIONS[a.alertType] || ''}
+        </div>
+      </div>
+
+      <div>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400 mb-2">Customer Contact List</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          ${contacts.map(c => `
+            <div class="rounded-xl bg-slate-950/70 ring-1 ring-slate-800 p-4">
+              <p class="font-bold">${c.name}</p>
+              <p class="text-xs text-slate-400">${c.role}</p>
+              <div class="mt-2 space-y-1 text-sm">
+                <p class="flex items-center gap-2 text-blue-400"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><a href="tel:${c.phone}" class="hover:underline">${c.phone}</a></p>
+                <p class="flex items-center gap-2 text-blue-400"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:${c.email}" class="hover:underline">${c.email}</a></p>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400 mb-2">Response Playbook</p>
+        <div class="rounded-xl bg-slate-950/70 ring-1 ring-slate-800 p-4">
+          <ol class="space-y-2.5">
+            ${playbook.map((step, i) => `
+              <li class="flex items-start gap-3 text-sm">
+                <span class="shrink-0 mt-0.5 w-6 h-6 rounded-full bg-blue-500 text-white text-xs font-bold flex items-center justify-center">${i + 1}</span>
+                <span class="text-slate-200">${step}</span>
+              </li>
+            `).join('')}
+          </ol>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('modal-footer').innerHTML = a.status === 'finished'
+      ? `<div class="flex items-center justify-between">
+           <div class="text-sm">
+             <p class="text-emerald-400 font-semibold flex items-center gap-2">
+               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
+               Response completed in ${fmtResponse(a.responseMs)}
+             </p>
+           </div>
+           <button data-action="modal-close" class="text-sm font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg px-4 py-2 transition">Close</button>
+         </div>`
+      : `<div class="flex items-center gap-2">
+           <button data-action="finish" data-id="${a.id}" class="flex-1 text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-4 py-3 transition flex items-center justify-center gap-2">
+             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
+             Mark Response as Finished
+           </button>
+           <button data-action="modal-close" class="text-sm font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg px-4 py-3 transition">Close</button>
+         </div>`;
+
+    modalRoot.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal() {
+    modalRoot.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  // ====================== TOAST ======================
+  function toast(message, kind = 'success') {
+    const root = document.getElementById('toast-root');
+    const el = document.createElement('div');
+    const palette = kind === 'info'
+      ? 'from-blue-600 to-blue-500'
+      : 'from-emerald-600 to-emerald-500';
+    el.className = `pointer-events-auto modal-enter bg-gradient-to-r ${palette} text-white text-sm font-semibold px-4 py-3 rounded-lg shadow-2xl flex items-center gap-2 ring-1 ring-white/10`;
+    el.innerHTML = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
+      <span>${message}</span>`;
+    root.appendChild(el);
+    setTimeout(() => {
+      el.style.transition = 'opacity 0.3s, transform 0.3s';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(10px)';
+      setTimeout(() => el.remove(), 320);
+    }, 2600);
+  }
+
+  // ====================== EVENTS ======================
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (btn) {
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      if (action === 'view') openModal(id);
+      else if (action === 'finish') {
+        finishAlert(id);
+        if (!modalRoot.classList.contains('hidden')) closeModal();
+      }
+      else if (action === 'modal-close') closeModal();
+      return;
+    }
+    const row = e.target.closest('[data-row-id]');
+    if (row && !e.target.closest('button')) openModal(row.dataset.rowId);
+  });
+
+  document.getElementById('modal-close').addEventListener('click', closeModal);
+  document.getElementById('modal-backdrop').addEventListener('click', closeModal);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+  document.getElementById('simulate-btn').addEventListener('click', simulateAlert);
+  document.getElementById('search-input').addEventListener('input', renderTable);
+  document.getElementById('status-filter').addEventListener('change', renderTable);
+
+  // ====================== INIT ======================
+  function renderAll() {
+    renderKPIs();
+    renderCards();
+    renderTable();
+  }
+
+  renderAll();
+  tick();
+  setInterval(tick, 1000);
+  </script>
+</body>
+</html>
